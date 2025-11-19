@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fabric.js 5 - Simplified Canvas</title>
+  <script src="https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: Arial, sans-serif;
+      background-color: #2b2b2b;
+      overflow: hidden;
+      height: 100vh;
+    }
+    
+    .container {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    
+    .canvas-wrapper {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: #2b2b2b;
+    }
+    
+    #fabricCanvas {
+      display: block;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="canvas-wrapper">
+      <canvas id="fabricCanvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // Initialize Fabric canvas to fill the viewport
+    const canvasWrapper = document.querySelector('.canvas-wrapper');
+    const canvas = new fabric.Canvas('fabricCanvas', {
+      backgroundColor: '#2b2b2b', // Dark background outside paper
+      selection: true,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      clipPath: null // Will be set after creating paper frame
+    });
+
+    // Paper dimensions (like Photoshop canvas)
+    const PAPER_WIDTH = 1200;
+    const PAPER_HEIGHT = 800;
+
+    // Create paper background
+    const paperBackground = new fabric.Rect({
+      left: 0,
+      top: 0,
+      width: PAPER_WIDTH,
+      height: PAPER_HEIGHT,
+      fill: '#ffffff',
+      selectable: false,
+      evented: false,
+      excludeFromExport: false
+    });
+
+    // Create paper frame/border (invisible for minimal design)
+    const paperFrame = new fabric.Rect({
+      left: 0,
+      top: 0,
+      width: PAPER_WIDTH,
+      height: PAPER_HEIGHT,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      selectable: false,
+      evented: false,
+      excludeFromExport: true
+    });
+
+    // Create clipping mask for paper area
+    const clipPath = new fabric.Rect({
+      left: 0,
+      top: 0,
+      width: PAPER_WIDTH,
+      height: PAPER_HEIGHT,
+      absolutePositioned: true
+    });
+
+    // Add paper elements to canvas
+    canvas.add(paperBackground);
+    canvas.add(paperFrame);
+    
+    // Set clipping to paper bounds
+    canvas.clipPath = clipPath;
+
+    // Viewport state
+    let currentZoom = 1;
+    const minZoom = 0.1;
+    const maxZoom = 10;
+    let isDragging = false;
+    let lastPosX = 0;
+    let lastPosY = 0;
+    let panMode = false;
+
+    // Generate random colors
+    function getRandomColor() {
+      const colors = [
+        '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
+        '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
+        '#F8C471', '#82E0AA', '#F1948A', '#85C9E1', '#D7BDE2'
+      ];
+      return colors[Math.floor(Math.random() * colors.length)];
+    }
+
+    // Create random circle
+    function createRandomCircle() {
+      const radius = Math.random() * 60 + 20;
+      const x = Math.random() * (PAPER_WIDTH - radius * 2) + radius;
+      const y = Math.random() * (PAPER_HEIGHT - radius * 2) + radius;
+
+      const circle = new fabric.Circle({
+        left: x,
+        top: y,
+        radius: radius,
+        fill: getRandomColor(),
+        stroke: '#333',
+        strokeWidth: 2,
+        shadow: {
+          color: 'rgba(0,0,0,0.3)',
+          blur: 10,
+          offsetX: 2,
+          offsetY: 2
+        },
+        selectable: true,
+        evented: true
+      });
+
+      return circle;
+    }
+
+    // Add initial circles
+    function addInitialCircles() {
+      for (let i = 0; i < 20; i++) {
+        canvas.add(createRandomCircle());
+      }
+      canvas.renderAll();
+    }
+
+    // Update zoom display (removed for minimal design)
+    function updateZoomDisplay() {
+      // Minimal design - no UI elements
+    }
+
+    // Zoom to specific level at center or mouse position
+    function zoomToLevel(zoom, pointer = null) {
+      zoom = Math.max(minZoom, Math.min(maxZoom, zoom));
+      
+      if (pointer) {
+        // Zoom toward specific point
+        canvas.zoomToPoint(pointer, zoom);
+      } else {
+        // Zoom toward center
+        const center = canvas.getCenter();
+        canvas.zoomToPoint(new fabric.Point(center.left, center.top), zoom);
+      }
+      
+      currentZoom = canvas.getZoom();
+      updateZoomDisplay();
+    }
+
+    // Pan the viewport
+    function panViewport(deltaX, deltaY) {
+      const vpt = canvas.viewportTransform.slice();
+      vpt[4] += deltaX;
+      vpt[5] += deltaY;
+      canvas.setViewportTransform(vpt);
+    }
+
+    // Reset view
+    function resetView() {
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      currentZoom = 1;
+      updateZoomDisplay();
+    }
+
+    // Fit paper to viewport
+    function fitToWindow() {
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      
+      // Calculate zoom to fit paper area
+      const canvasWidth = canvas.getWidth();
+      const canvasHeight = canvas.getHeight();
+      const scaleX = (canvasWidth * 0.9) / PAPER_WIDTH;
+      const scaleY = (canvasHeight * 0.9) / PAPER_HEIGHT;
+      const scale = Math.min(scaleX, scaleY);
+
+      // Center the paper
+      const paperCenter = new fabric.Point(PAPER_WIDTH / 2, PAPER_HEIGHT / 2);
+      canvas.zoomToPoint(paperCenter, scale);
+      
+      // Center the view
+      const canvasCenter = canvas.getCenter();
+      const vpt = canvas.viewportTransform.slice();
+      vpt[4] = canvasCenter.left - paperCenter.x * scale;
+      vpt[5] = canvasCenter.top - paperCenter.y * scale;
+      canvas.setViewportTransform(vpt);
+
+      currentZoom = canvas.getZoom();
+      updateZoomDisplay();
+    }
+
+    // Mouse wheel zoom
+    canvas.on('mouse:wheel', function(opt) {
+      const delta = opt.e.deltaY;
+      let zoom = canvas.getZoom();
+      zoom *= 0.999 ** delta;
+      
+      zoom = Math.max(minZoom, Math.min(maxZoom, zoom));
+      canvas.zoomToPoint({ x: opt.e.offsetX, y: opt.e.offsetY }, zoom);
+      
+      currentZoom = zoom;
+      updateZoomDisplay();
+      
+      opt.e.preventDefault();
+      opt.e.stopPropagation();
+    });
+
+    // Mouse events for panning
+    canvas.on('mouse:down', function(opt) {
+      const evt = opt.e;
+      
+      // Pan mode: Space key or Alt key pressed, or pan mode toggle
+      if (panMode || evt.altKey || evt.code === 'Space') {
+        isDragging = true;
+        canvas.selection = false;
+        lastPosX = evt.clientX;
+        lastPosY = evt.clientY;
+        canvas.defaultCursor = 'grabbing';
+        return;
+      }
+      
+      // Regular interaction with objects
+      if (opt.target) {
+        return; // Let Fabric handle object interaction
+      }
+      
+      // Click on empty space - start panning
+      isDragging = true;
+      canvas.selection = false;
+      lastPosX = evt.clientX;
+      lastPosY = evt.clientY;
+      canvas.defaultCursor = 'grabbing';
+    });
+
+    canvas.on('mouse:move', function(opt) {
+      if (isDragging) {
+        const e = opt.e;
+        const deltaX = e.clientX - lastPosX;
+        const deltaY = e.clientY - lastPosY;
+        
+        panViewport(deltaX, deltaY);
+        
+        lastPosX = e.clientX;
+        lastPosY = e.clientY;
+      }
+    });
+
+    canvas.on('mouse:up', function() {
+      if (isDragging) {
+        isDragging = false;
+        canvas.selection = true;
+        canvas.defaultCursor = 'default';
+      }
+    });
+
+    // Keyboard controls
+    let spacePressed = false;
+
+    document.addEventListener('keydown', function(e) {
+      if (e.target.tagName === 'INPUT') return;
+
+      switch(e.code) {
+        case 'Space':
+          if (!spacePressed) {
+            spacePressed = true;
+            panMode = true;
+            canvas.defaultCursor = 'grab';
+          }
+          e.preventDefault();
+          break;
+        case 'Equal':
+        case 'NumpadAdd':
+          zoomToLevel(currentZoom * 1.2);
+          e.preventDefault();
+          break;
+        case 'Minus':
+        case 'NumpadSubtract':
+          zoomToLevel(currentZoom / 1.2);
+          e.preventDefault();
+          break;
+        case 'Digit0':
+        case 'Numpad0':
+          resetView();
+          e.preventDefault();
+          break;
+        case 'Digit1':
+        case 'Numpad1':
+          fitToWindow();
+          e.preventDefault();
+          break;
+      }
+    });
+
+    document.addEventListener('keyup', function(e) {
+      if (e.code === 'Space') {
+        spacePressed = false;
+        panMode = false;
+        canvas.defaultCursor = 'default';
+      }
+    });
+
+    // Handle window resize
+    window.addEventListener('resize', function() {
+      canvas.setDimensions({
+        width: window.innerWidth,
+        height: window.innerHeight
+      });
+    });
+
+    // Initialize
+    addInitialCircles();
+    updateZoomDisplay();
+
+    console.log('🎨 Paper canvas ready!');
+    console.log('📄 Objects clip at paper boundaries like Photoshop');
+    console.log('📝 All coordinate transformations handled by Fabric.js natively');
+  </script>
+</body>
+</html>
